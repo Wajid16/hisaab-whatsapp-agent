@@ -1,0 +1,517 @@
+{
+    "name": "Hisaab Tools Sub-Workflow",
+    "nodes": [
+        {
+            "parameters": {
+                "workflowInputs": {
+                    "values": [
+                        {
+                            "name": "action"
+                        },
+                        {
+                            "name": "customer_name"
+                        },
+                        {
+                            "name": "amount",
+                            "type": "number"
+                        },
+                        {
+                            "name": "shop_id"
+                        },
+                        {
+                            "name": "items"
+                        },
+                        {
+                            "name": "notes"
+                        }
+                    ]
+                }
+            },
+            "type": "n8n-nodes-base.executeWorkflowTrigger",
+            "typeVersion": 1.1,
+            "position": [
+                -576,
+                304
+            ],
+            "id": "c3dbbaf3-c884-43a1-8ba9-edd9f21630eb",
+            "name": "Trigger: log_udhaar"
+        },
+        {
+            "parameters": {
+                "rules": {
+                    "values": [
+                        {
+                            "conditions": {
+                                "options": {
+                                    "caseSensitive": true,
+                                    "leftValue": "",
+                                    "typeValidation": "strict",
+                                    "version": 3
+                                },
+                                "conditions": [
+                                    {
+                                        "id": "5ba1d4ef-02cd-4946-a374-e98fbed49625",
+                                        "leftValue": "={{ $json.action }}",
+                                        "rightValue": "log_udhaar",
+                                        "operator": {
+                                            "type": "string",
+                                            "operation": "equals"
+                                        }
+                                    }
+                                ],
+                                "combinator": "and"
+                            }
+                        },
+                        {
+                            "conditions": {
+                                "options": {
+                                    "caseSensitive": true,
+                                    "leftValue": "",
+                                    "typeValidation": "strict",
+                                    "version": 3
+                                },
+                                "conditions": [
+                                    {
+                                        "id": "593777bf-21d4-48ad-ba29-c723e8f77f04",
+                                        "leftValue": "={{ $json.action }}",
+                                        "rightValue": "log_payment",
+                                        "operator": {
+                                            "type": "string",
+                                            "operation": "equals"
+                                        }
+                                    }
+                                ],
+                                "combinator": "and"
+                            }
+                        },
+                        {
+                            "conditions": {
+                                "options": {
+                                    "caseSensitive": true,
+                                    "leftValue": "",
+                                    "typeValidation": "strict",
+                                    "version": 3
+                                },
+                                "conditions": [
+                                    {
+                                        "id": "86133d4d-839e-4be9-bfb6-8df16cb46c03",
+                                        "leftValue": "={{ $json.action }}",
+                                        "rightValue": "query_balance",
+                                        "operator": {
+                                            "type": "string",
+                                            "operation": "equals"
+                                        }
+                                    }
+                                ],
+                                "combinator": "and"
+                            }
+                        },
+                        {
+                            "conditions": {
+                                "options": {
+                                    "caseSensitive": true,
+                                    "leftValue": "",
+                                    "typeValidation": "strict",
+                                    "version": 3
+                                },
+                                "conditions": [
+                                    {
+                                        "id": "43498ab3-ec46-44f4-922d-87951aa925e5",
+                                        "leftValue": "={{ $json.action }}",
+                                        "rightValue": "list_all_customers",
+                                        "operator": {
+                                            "type": "string",
+                                            "operation": "equals"
+                                        }
+                                    }
+                                ],
+                                "combinator": "and"
+                            }
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "type": "n8n-nodes-base.switch",
+            "typeVersion": 3.4,
+            "position": [
+                -352,
+                272
+            ],
+            "id": "6a372e59-87af-401a-899e-b605431024b5",
+            "name": "Switch"
+        },
+        {
+            "parameters": {
+                "jsCode": "const input = $input.first().json;\n\nconst customerName = input.customer_name || '';\nconst normalized = customerName\n  .toLowerCase()\n  .replace(/[^a-z0-9 ]/g, '')\n  .trim()\n  .replace(/\\s+/g, ' ');\n\n// Safely parse items — agent sends as string or array\nlet items = [];\ntry {\n  const raw = input.items;\n  if (Array.isArray(raw)) {\n    items = raw;\n  } else if (typeof raw === 'string' && raw.trim() !== '') {\n    items = JSON.parse(raw);\n  }\n} catch(e) {\n  items = [];\n}\n\nreturn [{\n  json: {\n    p_shop_id: input.shop_id,\n    p_customer_name: customerName,\n    p_customer_name_normalized: normalized,\n    p_type: \"udhaar\",\n    p_amount: Number(input.amount),\n    p_items: JSON.stringify(items),\n    p_notes: input.notes || ''\n  }\n}];"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                -128,
+                16
+            ],
+            "id": "adbe9f26-5e56-4225-b0a4-584298cd7a9f",
+            "name": "Build Udhaar Body"
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://YOUR_PROJECT_ID.supabase.co/rest/v1/rpc/execute_udhaar_action",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "apikey",
+                            "value": "YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        },
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        },
+                        {
+                            "name": "Content-Type",
+                            "value": "application/json"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "p_shop_id",
+                            "value": "={{ $json.p_shop_id }}"
+                        },
+                        {
+                            "name": "p_customer_name",
+                            "value": "={{ $json.p_customer_name }}"
+                        },
+                        {
+                            "name": "p_customer_name_normalized",
+                            "value": "={{ $json.p_customer_name_normalized }}"
+                        },
+                        {
+                            "name": "p_type",
+                            "value": "={{ $json.p_type }}"
+                        },
+                        {
+                            "name": "p_amount",
+                            "value": "={{ $json.p_amount }}"
+                        },
+                        {
+                            "name": "p_items",
+                            "value": "={{ $json.p_items }}"
+                        },
+                        {
+                            "name": "p_notes",
+                            "value": "={{ $json.p_notes }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.4,
+            "position": [
+                96,
+                16
+            ],
+            "id": "1c4efe4e-4103-4945-bc3b-72caf452574a",
+            "name": "POST Udhaar"
+        },
+        {
+            "parameters": {
+                "jsCode": "const input = $input.first().json;\n\nconst customerName = input.customer_name || '';\nconst normalized = customerName\n  .toLowerCase()\n  .replace(/[^a-z0-9 ]/g, '')\n  .trim()\n  .replace(/\\s+/g, ' ');\n\nreturn [{\n  json: {\n    p_shop_id: input.shop_id,\n    p_customer_name: customerName,\n    p_customer_name_normalized: normalized,\n    p_type: \"payment\",\n    p_amount: Number(input.amount),\n    p_items: \"[]\",\n    p_notes: input.notes || ''\n  }\n}];"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                -128,
+                208
+            ],
+            "id": "0b138a64-d331-4b3a-9d9e-9fa5c060d85a",
+            "name": "Build Payment Body"
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://YOUR_PROJECT_ID.supabase.co/rest/v1/rpc/execute_udhaar_action",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "apikey",
+                            "value": "YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        },
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        },
+                        {
+                            "name": "Content-Type",
+                            "value": "application/json"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "p_shop_id",
+                            "value": "={{ $json.p_shop_id }}"
+                        },
+                        {
+                            "name": "p_customer_name",
+                            "value": "={{ $json.p_customer_name }}"
+                        },
+                        {
+                            "name": "p_customer_name_normalized",
+                            "value": "={{ $json.p_customer_name_normalized }}"
+                        },
+                        {
+                            "name": "p_type",
+                            "value": "={{ $json.p_type }}"
+                        },
+                        {
+                            "name": "p_amount",
+                            "value": "={{ $json.p_amount }}"
+                        },
+                        {
+                            "name": "p_items",
+                            "value": "={{ $json.p_items }}"
+                        },
+                        {
+                            "name": "p_notes",
+                            "value": "={{ $json.p_notes }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.4,
+            "position": [
+                96,
+                208
+            ],
+            "id": "b514454a-0c40-4162-924d-67ad9189db4d",
+            "name": "POST Payment"
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://YOUR_PROJECT_ID.supabase.co/rest/v1/rpc/get_customer_detail",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "apikey",
+                            "value": "YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        },
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        },
+                        {
+                            "name": "Content-Type",
+                            "value": "application/json"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "p_shop_id",
+                            "value": "={{ $('Trigger: log_udhaar').first().json.shop_id }}"
+                        },
+                        {
+                            "name": "p_customer_name_normalized",
+                            "value": "={{ $('Trigger: log_udhaar').first().json.customer_name.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim() }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.4,
+            "position": [
+                96,
+                400
+            ],
+            "id": "7ef51705-573d-4261-8b2f-87d6eebc38d1",
+            "name": "GET Balance"
+        },
+        {
+            "parameters": {
+                "url": "https://YOUR_PROJECT_ID.supabase.co/rest/v1/customers",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "shop_id",
+                            "value": "=eq.{{ $('Trigger: log_udhaar').first().json.shop_id }}"
+                        },
+                        {
+                            "name": "select",
+                            "value": "name,total_udhaar,total_paid"
+                        },
+                        {
+                            "name": "order",
+                            "value": "name.asc"
+                        }
+                    ]
+                },
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "apikey",
+                            "value": "YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        },
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer YOUR_SUPABASE_SERVICE_ROLE_KEY"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.4,
+            "position": [
+                96,
+                592
+            ],
+            "id": "3e6ff370-ca7a-4687-b2cb-6aebce78e19c",
+            "name": "GET All Customers"
+        },
+        {
+            "parameters": {
+                "jsCode": "const results = $input.all();\n\n// If only one item, return it directly\n// If multiple items (like list_all), return the full array\nif (results.length === 1) {\n  return [{ json: { success: true, data: results[0].json } }];\n} else {\n  return [{ json: { success: true, data: results.map(item => item.json) } }];\n}"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                320,
+                304
+            ],
+            "id": "28cf7369-2c25-48a2-8e19-315e1c2a807c",
+            "name": "Format Response"
+        }
+    ],
+    "connections": {
+        "Trigger: log_udhaar": {
+            "main": [
+                [
+                    {
+                        "node": "Switch",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Switch": {
+            "main": [
+                [
+                    {
+                        "node": "Build Udhaar Body",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Build Payment Body",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "GET Balance",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "GET All Customers",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Build Udhaar Body": {
+            "main": [
+                [
+                    {
+                        "node": "POST Udhaar",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "POST Udhaar": {
+            "main": [
+                [
+                    {
+                        "node": "Format Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Build Payment Body": {
+            "main": [
+                [
+                    {
+                        "node": "POST Payment",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "POST Payment": {
+            "main": [
+                [
+                    {
+                        "node": "Format Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "GET Balance": {
+            "main": [
+                [
+                    {
+                        "node": "Format Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "GET All Customers": {
+            "main": [
+                [
+                    {
+                        "node": "Format Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "meta": {
+        "templateCredsSetupCompleted": true
+    }
+}

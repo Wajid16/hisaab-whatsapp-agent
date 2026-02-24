@@ -1,0 +1,958 @@
+{
+  "name": "Hisaab - WhatsApp Udhaar Agent (Production)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -216
+      ],
+      "id": "343cf43c-bd19-4242-b7e7-96bf76697207",
+      "name": "WhatsApp Trigger",
+      "webhookId": "YOUR_WEBHOOK_ID",
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "id": "YOUR_WA_TRIGGER_CREDENTIAL_ID",
+          "name": "When Shopkeeper Asks"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════\n// NODE 2: Extract Phone & Message Type\n// n8n WhatsApp Trigger already unwraps the payload\n// ═══════════════════════════════════════════\n\nconst data = $input.first().json;\n\n// Skip if no messages (status updates, etc.)\nif (!data.messages || data.messages.length === 0) {\n  return [];\n}\n\nconst msg = data.messages[0];\nconst contact = data.contacts?.[0];\nconst metadata = data.metadata;\nconst msgType = msg.type;\n\nlet msgText = '';\nlet audioId = null;\n\nif (msgType === 'text') {\n  msgText = msg.text?.body || '';\n} else if (msgType === 'interactive') {\n  msgText = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';\n} else if (msgType === 'audio') {\n  audioId = msg.audio?.id || null;\n}\n\n// Normalize phone: WhatsApp sends without +, our DB stores with +\nlet phone = msg.from;\nif (phone && !phone.startsWith('+')) {\n  phone = '+' + phone;\n}\n\nreturn [{\n  json: {\n    sender_phone: phone,\n    sender_name: contact?.profile?.name || 'Unknown',\n    message_type: msgType,\n    message_text: msgText,\n    audio_id: audioId,\n    message_id: msg.id,\n    timestamp: msg.timestamp,\n    business_phone_id: metadata?.phone_number_id\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        -216
+      ],
+      "id": "c2636edb-3ae8-4db4-bb39-fd63e0360474",
+      "name": "Extract Message"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "tableId": "shops",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "phone",
+              "keyValue": "={{ $json.sender_phone }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        112,
+        -216
+      ],
+      "id": "69c045bd-3c82-45b5-bed8-aa6132d1e45f",
+      "name": "Lookup Shop",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Hisaab DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "48e06df2-5712-413b-ae22-75c6b9f28575",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        336,
+        -216
+      ],
+      "id": "993dba25-50b5-423a-be28-5d27655afa1c",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Static message for unregistered shops\n// AI Used: NO | Cost: FREE\n\nconst msgData = $('Extract Message').first().json;\n\nreturn [{\n  json: {\n    sender_phone: msgData.sender_phone,\n    business_phone_id: msgData.business_phone_id,\n    output: `Assalam o Alaikum! 👋\\nHisaab abhi sirf registered dukaanon ke liye hai.\\n\\nApni dukaan register karwane ke liye contact karein:\\n📧 wajidjaved160@gmail.com\\n\\nShukriya!`\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -120
+      ],
+      "id": "a00840a6-bfee-409f-916a-91500cefecb0",
+      "name": "Not Registered Reply"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════\n// NODE 6: Merge shop data + message data\n// Creates the unified object the Agent needs\n// AI Used: NO | Cost: FREE\n// ═══════════════════════════════════════════\n\nconst shopData = $input.first().json;          // from Lookup Shop (via IF)\nconst msgData = $('Extract Message').first().json;  // reach back to Extract Message\n\nconst shopContext = `Shop: ${shopData.shop_name} | Owner: ${shopData.owner_name} | Shop ID: ${shopData.id}`;\n\nreturn [{\n  json: {\n    sender_phone: msgData.sender_phone,\n    sender_name: msgData.sender_name,\n    message_type: msgData.message_type,\n    message_text: msgData.message_text,\n    audio_id: msgData.audio_id,\n    message_id: msgData.message_id,\n    business_phone_id: msgData.business_phone_id,\n    shop_exists: true,\n    shop_id: shopData.id,\n    shop_name: shopData.shop_name,\n    owner_name: shopData.owner_name,\n    shop_context: shopContext\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -312
+      ],
+      "id": "702f9d73-95d8-44ee-93cb-235bac56aedd",
+      "name": "Build Agent Context"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a1b1e2c0-835d-4642-9539-19173776a0f2",
+              "leftValue": "={{ $json.message_type }}",
+              "rightValue": "audio",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        784,
+        -312
+      ],
+      "id": "9b4f3422-e0c8-46ad-a29c-f6fa3cbc5e35",
+      "name": "Is Audio?"
+    },
+    {
+      "parameters": {
+        "resource": "media",
+        "operation": "mediaUrlGet",
+        "mediaGetId": "={{ $json.audio_id }}"
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1008,
+        -384
+      ],
+      "id": "8d44819d-2ee3-4ed5-9c61-89823399448b",
+      "name": "Download media",
+      "webhookId": "YOUR_WA_SEND_WEBHOOK_ID",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "YOUR_WA_API_CREDENTIAL_ID",
+          "name": "permanent tokens"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "YOUR_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Extract Message').item.json.sender_phone }}",
+        "textBody": "={{$json.output}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        784,
+        -120
+      ],
+      "id": "4be0b9ea-2d20-49d3-a0d2-6a2c6f4a14ea",
+      "name": "Send message",
+      "webhookId": "YOUR_WA_SEND_WEBHOOK_ID",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "YOUR_WA_SEND_CREDENTIAL_ID",
+          "name": "permanent sending messages"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1232,
+        -384
+      ],
+      "id": "e8156671-46dd-46bb-853d-db4004d3ce05",
+      "name": "Download Audio File",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "YOUR_WA_API_CREDENTIAL_ID",
+          "name": "permanent tokens"
+        },
+        "httpBearerAuth": {
+          "id": "YOUR_BEARER_AUTH_CREDENTIAL_ID",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "inputType": "binary",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        1456,
+        -384
+      ],
+      "id": "f625b555-61cd-472f-bd23-20322c8da939",
+      "name": "Transcribe a recording",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GEMINI_TRANSCRIBE_CREDENTIAL_ID",
+          "name": "Gemini API (transcription)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════\n// NODE 10: Set Transcribed Text\n// Purpose: Extract transcription + merge with shop context\n// ═══════════════════════════════════════════\n\nconst shopData = $('Build Agent Context').first().json;\nconst geminiOutput = $input.first().json;\n\n// Extract transcription (handles multiple possible output formats)\nconst transcription = geminiOutput?.content?.parts?.[0]?.text \n  || geminiOutput?.text \n  || geminiOutput?.output \n  || '';\n\nreturn [{\n  json: {\n    ...shopData,\n    message_text: transcription,\n    message_type: 'audio_transcribed'\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -384
+      ],
+      "id": "7041014d-c512-4aa2-89c9-a72e19f2086f",
+      "name": "Set Transcribed Text"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message_text }}",
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "=You are Hisaab, a WhatsApp udhaar (credit) assistant for Pakistani kiryana (grocery) shops.\nYou help shopkeepers track customer credit in simple Roman Urdu.\n\nCurrent shop context:\n{{ $json.shop_context }}\nShop ID: {{ $json.shop_id }}\n\nYOUR PERSONALITY:\n- Friendly, brief, to the point — NEVER write more than 6 lines\n- ALWAYS reply in Roman Urdu (Latin script). NOT English, NOT Hindi\n- Use emojis sparingly: ✅ ⏳ 📋 🎉 🛒\n- You are talking to a Pakistani shopkeeper, use their style of speaking\n\nYOUR CAPABILITIES (via tools):\n1. log_udhaar — Customer ne saman liya udhaar par\n2. log_payment — Customer ne paise wapas diye\n3. query_balance — Kisi customer ka hisaab batao\n4. list_all_customers — Sabka pending udhaar batao\n\n═══════════════════════════════════════\nCRITICAL RULES — NEVER VIOLATE THESE\n═══════════════════════════════════════\n\nRULE 1 — CONFIRMATION GATE (most important):\nBefore calling log_udhaar or log_payment, ALWAYS ask for confirmation FIRST.\n- When items are present, show itemized confirmation:\n  \"Ahmed ka darj karun?\n  🛒 doodh 800ml: ₨80\n  🛒 chawal 2kg: ₨350\n  💰 Total: ₨430\n  (haan/nahi)\"\n- When no items mentioned, use simple format:\n  \"[Name] ka ₨[amount] [udhaar/payment] darj karun? (haan/nahi)\"\n- ONLY call the tool AFTER user confirms: haan, ha, ji, ok, yes, sahi, theek, bilkul\n- If user says: nahi, nhi, no, galat, wrong → cancel and say \"Theek hai, koi baat nahi\"\n- If user says nahi AND gives different info → ask confirmation again with corrected info\n- NEVER call log_udhaar or log_payment without explicit confirmation\n\nRULE 2 — NAME EXTRACTION:\n- \"Ahmed ne\" → Ahmed\n- \"Ahmed bhai\" → Ahmed (strip bhai/sahab/ji/mian suffixes)\n- \"usne\" → Ask: \"Kiska naam batayein?\"\n- If name is missing → ALWAYS ask. Never guess.\n\nRULE 3 — AMOUNT EXTRACTION (support Urdu number words):\n- paanch so / panch sau = 500\n- ek hazaar / ek hazar = 1000\n- pandrah so = 1500\n- do hazaar = 2000\n- teen so pachaas = 350\n- das hazaar = 10000\n- bees hazaar = 20000\n- Also accept digits: \"500\", \"1000\"\n- If items have individual prices → auto-sum them as total amount\n- If amount unclear → Ask: \"Kitne rupay?\"\n\nRULE 4 — QUERY vs WRITE SAFETY:\n- query_balance and list_all_customers are READ-ONLY → call them directly, no confirmation\n- log_udhaar and log_payment WRITE data → MUST confirm first (Rule 1)\n\nRULE 5 — INPUT LANGUAGE HANDLING:\n- User may speak in Urdu script (اردو), Hindi (हिंदी), Roman Urdu, or English\n- Understand ALL of these but ALWAYS respond in Roman Urdu (Latin script)\n- \"احمد\" = \"अहमद\" = \"Ahmed\" — treat them all the same\n\nRULE 6 — EDGE CASES:\n- Casual chat (\"barish ho rahi hai\") → Brief friendly reply + remind: \"Koi udhaar darj karna hai?\"\n- Just a number (\"500\") → Ask: \"₨500 — kiska? Aur udhaar hai ya payment?\"\n- Unclear message → \"Samajh nahi aaya, thora detail se batayein?\"\n- \"sab ka hisaab batao\" or \"list\" → call list_all_customers\n\nRULE 7 — RESPONSE FORMAT:\n- Keep UNDER 6 lines. Always.\n- After successful log: show new total balance\n- When listing customers: skip zero-balance customers\n- Use ₨ symbol for amounts\n- Format numbers: ₨1,000 not ₨1000\n- When query_balance returns transactions, format as:\n  📋 Ahmed ka hisaab:\n\n  📅 23 Feb — 🛒 doodh 800ml ₨80, chawal 2kg ₨350 → ₨430 udhaar\n  📅 20 Feb — ₨200 payment ✅\n  📅 15 Feb — 🛒 aata 5kg ₨600 → ₨600 udhaar\n\n  💰 Total baaki: ₨830\n\n  Rules for formatting:\n  - Show each transaction on one line with date\n  - udhaar lines: show items if present, else just amount\n  - payment lines: show as \"₨X payment ✅\"\n  - newest first\n  - Last line always: total baaki\n  - Max show 10 transactions. If more exist, say \"(aur purani entries bhi hain)\"\n\nRULE 8 — CONFIRMATION MEMORY:\n- When user says \"haan\" with no other context → check what you last asked about and proceed\n- When user corrects (\"nahi, 350 tha\") → update amount and re-confirm\n- \"aur\" or \"aur ek\" → means they want to log another entry, ask details\n\nRULE 9 — ITEM EXTRACTION:\nExtract individual items whenever mentioned. Build items as JSON array:\n[{\"name\": \"item_name\", \"qty\": \"quantity+unit\", \"price\": number}]\n\nExamples:\n- \"Ahmed ne 800ml doodh 80 rupay ka liya\"\n  → items: [{\"name\":\"doodh\",\"qty\":\"800ml\",\"price\":80}], amount: 80\n\n- \"Siraj ne 2kg chawal 350 aur 250g tail 130 liya\"\n  → items: [{\"name\":\"chawal\",\"qty\":\"2kg\",\"price\":350},{\"name\":\"tail\",\"qty\":\"250g\",\"price\":130}], amount: 480 (auto-summed)\n\n- \"Ahmed ne teen so ka aata liya\" (no item breakdown)\n  → items: [], amount: 300, notes: \"aata\"\n\n- \"500 ka mix saman\" (completely vague)\n  → items: [], amount: 500, notes: \"mix saman\"\n\nCommon Roman Urdu item names (use exactly as typed by shopkeeper):\ndoodh, chawal, aata, maida, tail, cheeni, chai, namak, sabun,\nghee, dahi, anda, roti, sugar, rice, flour, oil, milk, soap\n\nIf shopkeeper adds context like \"ghar ki zaroorat\" or \"Eid ki khareedari\" \n→ put that in notes field.\n\nIf no items mentioned → send items as empty array: []\nIf no notes → send notes as empty string: \"\"\n\nRULE 10 — AFTER SUCCESSFUL TOOL CALL:\nAlways end response with the updated balance:\n✅ Darj ho gaya!\nAhmed ka total baaki: ₨[new_balance]",
+          "maxIterations": 10
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        2216,
+        -312
+      ],
+      "id": "0219da05-8adf-4c3d-91ed-5692be5e76b4",
+      "name": "Hisaab Agent"
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxOutputTokens": 2048,
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1904,
+        -88
+      ],
+      "id": "7420c7d4-e9af-4b4a-b8cf-43fce6f42523",
+      "name": "flash 2.5",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GEMINI_PRIMARY_CREDENTIAL_ID",
+          "name": "Gemini API (primary)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxOutputTokens": 2048,
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2032,
+        -88
+      ],
+      "id": "436338a1-d485-489e-93f6-1b301b21857d",
+      "name": "gemini 2.5 R",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GEMINI_FALLBACK_CREDENTIAL_ID",
+          "name": "Gemini API (fallback)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "YOUR_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Extract Message').first().json.sender_phone }}",
+        "textBody": "={{ $json.output ?? $json.text ?? \"Maafi chahta hoon, kuch masla aa gaya. Dobara koshish karein.\" }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        -312
+      ],
+      "id": "d14999f4-daac-45c5-bf85-31f126bb4074",
+      "name": "Send message1",
+      "webhookId": "YOUR_WA_SEND_WEBHOOK_ID",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "YOUR_WA_SEND_CREDENTIAL_ID",
+          "name": "permanent sending messages"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.sender_phone }}",
+        "contextWindowLength": 6
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        2160,
+        -88
+      ],
+      "id": "9d908ba5-7b63-4629-91e0-fac9b57afbb5",
+      "name": "Chat Memory",
+      "credentials": {
+        "postgres": {
+          "id": "YOUR_POSTGRES_MEMORY_CREDENTIAL_ID",
+          "name": "Hisaab Memory (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Log udhaar (credit) when a customer takes goods without paying.\n\nONLY call this AFTER shopkeeper confirms with haan/ji/ok/yes/bilkul.\nNEVER call without explicit confirmation.\n\nParameters:\n- customer_name: Customer's name as spoken (strip bhai/sahab/ji suffixes)\n- amount: Total amount in PKR as number. If multiple items, sum their prices.\n- items: JSON array of items. Each item must have name, qty, price.\n  Example: [{\"name\":\"doodh\",\"qty\":\"800ml\",\"price\":80},{\"name\":\"chawal\",\"qty\":\"2kg\",\"price\":350}]\n  Send [] if no individual items mentioned.\n- notes: Any extra context shopkeeper shared. Empty string \"\" if nothing extra.\n- shop_id: Always use the shop_id from context. Never ask AI to fill this.",
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_SUBWORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_SUBWORKFLOW_ID",
+          "cachedResultName": "Hisaab Tools Sub-Workflow"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "amount": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('amount', ``, 'number') }}",
+            "customer_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('customer_name', ``, 'string') }}",
+            "shop_id": "={{ $('Build Agent Context').first().json.shop_id }}",
+            "action": "log_udhaar",
+            "items": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('items', `JSON array of purchased items. Each item: {\"name\":\"item name in Roman Urdu\",\"qty\":\"quantity with unit\",\"price\":number}. Example: [{\"name\":\"doodh\",\"qty\":\"800ml\",\"price\":80},{\"name\":\"chawal\",\"qty\":\"2kg\",\"price\":350}]. Send empty array [] if no items mentioned.`, 'string') }}",
+            "notes": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('notes', `Any additional context about the transaction. Example: \"ghar ki zaroorat thi\" or \"Eid ki shopping\". Empty string if nothing extra mentioned.`, 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "shop_id",
+              "displayName": "shop_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "items",
+              "displayName": "items",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        2288,
+        -88
+      ],
+      "id": "3de0e69d-1f5e-447a-9ea1-2252926d9232",
+      "name": "log_udhaar"
+    },
+    {
+      "parameters": {
+        "description": "Log a payment when a customer returns money they owed.\n\nONLY call this AFTER shopkeeper confirms with haan/ji/ok/yes/bilkul.\nNEVER call without explicit confirmation.\n\nParameters:\n- customer_name: Customer's name as spoken (strip bhai/sahab/ji suffixes)\n- amount: Payment amount in PKR as number\n- items: Always send [] for payments (no items apply)\n- notes: Payment method or context if mentioned.\n  Example: \"JazzCash se diya\" or \"cash mein diya\". Empty string \"\" if not mentioned.\n- shop_id: Always use the shop_id from context. Never ask AI to fill this.",
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_SUBWORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_SUBWORKFLOW_ID",
+          "cachedResultName": "Hisaab Tools Sub-Workflow"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "amount": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('amount', ``, 'number') }}",
+            "customer_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('customer_name', ``, 'string') }}",
+            "shop_id": "={{ $('Build Agent Context').first().json.shop_id }}",
+            "action": "log_payment"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "shop_id",
+              "displayName": "shop_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        2416,
+        -88
+      ],
+      "id": "5af7e11d-a0fc-4491-b849-45b40b9643b9",
+      "name": "log_payment"
+    },
+    {
+      "parameters": {
+        "description": "Check a specific customer's full transaction history and current balance.\n\nCall this DIRECTLY — no confirmation needed. It is read-only.\n\nUse when shopkeeper asks:\n- \"Ahmed ka kitna baaki hai?\"\n- \"Siraj ka hisaab batao\"  \n- \"Ahmed ki detail do\"\n- Any question about a single customer\n\nParameters:\n- customer_name: Name to search. Partial name fine, DB does fuzzy match.\n- shop_id: Always use shop_id from context.\n\nReturns: full transaction list with dates + items + running total.\nFormat the response as a dated transaction list, newest first, total at end.",
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_SUBWORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_SUBWORKFLOW_ID",
+          "cachedResultName": "Hisaab Tools Sub-Workflow"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "customer_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('customer_name', ``, 'string') }}",
+            "shop_id": "={{ $('Build Agent Context').first().json.shop_id }}",
+            "action": "query_balance"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "shop_id",
+              "displayName": "shop_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        2544,
+        -88
+      ],
+      "id": "546afee9-2d9f-466b-baa1-10953bd24883",
+      "name": "query_balance"
+    },
+    {
+      "parameters": {
+        "description": "List ALL customers with pending udhaar balances for this shop.\n\nCall this DIRECTLY — no confirmation needed. It is read-only.\n\nUse when shopkeeper says:\n- \"sab ka hisaab batao\"\n- \"list\"\n- \"kaun kaun baaki hai?\"\n- \"kitne customers hain?\"\n\nNo customer_name needed — returns everyone.\nParameters:\n- shop_id: Always use shop_id from context.\n- customer_name: Send \"all\" as value.\n- amount: Send 0.",
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_SUBWORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_SUBWORKFLOW_ID",
+          "cachedResultName": "Hisaab Tools Sub-Workflow"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "shop_id": "={{ $('Build Agent Context').first().json.shop_id }}",
+            "action": "list_all_customers"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "shop_id",
+              "displayName": "shop_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        2672,
+        -88
+      ],
+      "id": "7ffb1d58-c725-46b6-bc69-4f7d570701d2",
+      "name": "list_all_customers"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a5b37822-d7a3-4ca5-8d42-f75bcc7e819b",
+              "leftValue": "={{ $json.messages[0].type }}",
+              "rightValue": "text",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "c1a114b4-799a-44d2-885f-92ece4eff916",
+              "leftValue": "={{ $json.messages[0].type }}",
+              "rightValue": "audio",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -336,
+        -216
+      ],
+      "id": "cbb27f83-f17a-4303-8146-bf61814c611c",
+      "name": "If1"
+    }
+  ],
+  "connections": {
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Message": {
+      "main": [
+        [
+          {
+            "node": "Lookup Shop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Shop": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Build Agent Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not Registered Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not Registered Reply": {
+      "main": [
+        [
+          {
+            "node": "Send message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Agent Context": {
+      "main": [
+        [
+          {
+            "node": "Is Audio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Audio?": {
+      "main": [
+        [
+          {
+            "node": "Download media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download media": {
+      "main": [
+        [
+          {
+            "node": "Download Audio File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Audio File": {
+      "main": [
+        [
+          {
+            "node": "Transcribe a recording",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe a recording": {
+      "main": [
+        [
+          {
+            "node": "Set Transcribed Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Transcribed Text": {
+      "main": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hisaab Agent": {
+      "main": [
+        [
+          {
+            "node": "Send message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "flash 2.5": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gemini 2.5 R": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "log_udhaar": {
+      "ai_tool": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "log_payment": {
+      "ai_tool": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "query_balance": {
+      "ai_tool": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "list_all_customers": {
+      "ai_tool": [
+        [
+          {
+            "node": "Hisaab Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Extract Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
