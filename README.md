@@ -64,42 +64,23 @@ No app. No training. No behavior change. **Just WhatsApp.**
 
 ## 🏗️ Architecture
 
-```
-WhatsApp Message
-      │
-      ▼
-[If1] Filter: text or audio only (drops reactions, stickers)
-      │
-      ▼
-[Extract Message] Parse sender phone, message type, content
-      │
-      ▼
-[Lookup Shop] Supabase: is this phone registered?
-      │
-      ├── NOT REGISTERED ──► Static reply (registration info)
-      │
-      └── REGISTERED
-            │
-            ▼
-      [Build Agent Context] Merge shop data + message data
-            │
-            ├── AUDIO ──► Download ──► Transcribe (Gemini) ──► Set Text
-            │
-            └── TEXT ──────────────────────────────────────────┘
-                  │
-                  ▼
-         [Hisaab Agent] Gemini 2.5 Flash
-           ├── Postgres Memory (last 6 turns per shopkeeper)
-           ├── Tool: log_udhaar
-           ├── Tool: log_payment
-           ├── Tool: query_balance
-           └── Tool: list_all_customers
-                  │
-                  ▼
-         [Send Message] WhatsApp reply to shopkeeper
-
-Tools Sub-Workflow (called by Agent):
-  Switch on action ──► Build body ──► Supabase RPC / REST ──► Format Response
+```mermaid
+flowchart TD
+    W[WhatsApp message] --> F{Text or voice?}
+    F -->|other types| X[Ignored]
+    F --> S[Look up shop in Supabase]
+    S -->|not registered| R[Reply with registration info]
+    S -->|registered| C[Build agent context]
+    C -->|voice note| T[Download + transcribe<br/>Gemini audio]
+    C -->|text| A
+    T --> A[Hisaab Agent<br/>Gemini 2.5 Flash<br/>+ Postgres memory]
+    A --> TL[Tools sub-workflow]
+    TL --> U[log_udhaar]
+    TL --> P[log_payment]
+    TL --> Q[query_balance]
+    TL --> L[list_all_customers]
+    U & P & Q & L --> DB[(Supabase RPC)]
+    A --> O[WhatsApp reply<br/>in Roman Urdu]
 ```
 
 ---
@@ -124,6 +105,7 @@ All free tiers — **zero hosting cost** for a small shop.
 ```
 Hisaab/
 ├── README.md
+├── LICENSE
 ├── AGENT.md                        ← Project vision & research
 ├── PRODUCT_SPEC.md                 ← Conversation flows & edge cases
 ├── ROADMAP.md                      ← Phase 2+ plans
@@ -236,9 +218,15 @@ Hisaab: "📋 Pending Udhaar:
 
 ## 👤 Author
 
-**Wajid Javed** — [wajidjaved160@gmail.com](mailto:wajidjaved160@gmail.com)
+**Wajid Javed**, AI Automation Engineer in Lahore. [LinkedIn](https://www.linkedin.com/in/wajid-javed160/) · [GitHub](https://github.com/Wajid16) · [Email](mailto:wajidjaved160@gmail.com)
 
 *Built for Pakistani kiryana shopkeepers. Validated with real user research.*
+
+---
+
+## 📄 License
+
+MIT, see [LICENSE](LICENSE).
 
 ---
 
